@@ -90,7 +90,13 @@ jobs:
       - name: Unit tests
         run: cd infra && python -m pytest -q
       - name: Synthesize all stacks
-        run: cd infra && cdk synth --quiet -c admin_principal_arn=arn:aws:iam::111111111111:role/ci -c github_repo=owner/gatekeeper -c alert_email=ci@example.com
+        working-directory: infra
+        run: |
+          # Only the dummy account gets fixture zones. Real deployments discover their own.
+          cat > cdk.context.json <<'JSON'
+          {"availability-zones:account=111111111111:region=us-east-1":["us-east-1a","us-east-1b"]}
+          JSON
+          cdk synth --quiet --no-lookups -c admin_principal_arn=arn:aws:iam::111111111111:role/ci -c github_repo=owner/gatekeeper -c alert_email=ci@example.com
 
   manifests:
     name: kubernetes manifests (kustomize render)
