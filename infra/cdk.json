@@ -1,0 +1,15 @@
+{
+  "app": "python app.py",
+  "watch": { "include": ["**"], "exclude": ["README.md", "cdk*.json", "**/__pycache__", "tests", ".venv"] },
+  "context": {
+    "region": "us-east-1",
+    "cluster_name": "gatekeeper",
+    "gpu_capacity": "SPOT",
+    "general_nodes": 2,
+    "db_instance": "t4g.small",
+    "@aws-cdk/core:checkSecretUsage": true,
+    "@aws-cdk/aws-iam:minimizePolicies": true,
+    "@aws-cdk/aws-ec2:restrictDefaultSecurityGroup": true,
+    "@aws-cdk/aws-rds:databaseProxyUniqueResourceName": true
+  }
+}
