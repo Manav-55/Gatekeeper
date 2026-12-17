@@ -1,0 +1,144 @@
+# Gatekeeper local stack. Everything runs without a GPU or AWS account by default
+# (two mock OpenAI-compatible backends stand in for vLLM and Bedrock).
+#
+#   cp .env.example .env      # then edit GK_ADMIN_TOKEN
+#   docker compose up --build
+#
+# Gateway    http://localhost:8080      Dashboard  http://localhost:3000
+# Jaeger UI  http://localhost:16686     Mock A/B   http://localhost:9001 / :9002
+name: gatekeeper
+
+x-gateway-env: &gateway-env
+  GK_ADMIN_TOKEN: ${GK_ADMIN_TOKEN:?set GK_ADMIN_TOKEN in .env}
+  GK_DATABASE_URL: postgresql://gatekeeper_app:${GK_DATABASE_APP_PASSWORD:-app-dev-password}@postgres:5432/gatekeeper
+  GK_REDIS_URL: redis://redis:6379/0
+  GK_MODELS_CONFIG: ${GK_MODELS_CONFIG:-/app/config/models.local.yaml}
+  GK_OTLP_ENDPOINT: http://jaeger:4318
+  GK_EMBEDDER: ${GK_EMBEDDER:-hash}
+  # tuning knobs: set them in .env (defaults here mirror gateway/src/gatekeeper/config.py)
+  GK_CACHE_SIMILARITY_THRESHOLD: ${GK_CACHE_SIMILARITY_THRESHOLD:-0.90}
+  GK_CACHE_MAX_TEMPERATURE: ${GK_CACHE_MAX_TEMPERATURE:-0.3}
+  GK_BREAKER_FAILURE_THRESHOLD: ${GK_BREAKER_FAILURE_THRESHOLD:-3}
+  GK_BREAKER_COOLDOWN_S: ${GK_BREAKER_COOLDOWN_S:-15}
+  GK_MAX_ATTEMPTS: ${GK_MAX_ATTEMPTS:-3}
+  GK_FIRST_TOKEN_TIMEOUT_S: ${GK_FIRST_TOKEN_TIMEOUT_S:-15}
+  GK_OTEL_ENABLED: ${GK_OTEL_ENABLED:-true}
+  GK_FAIL_OPEN_ON_REDIS_ERROR: ${GK_FAIL_OPEN_ON_REDIS_ERROR:-true}
+  VLLM_BASE_URL: ${VLLM_BASE_URL:-}
+  VLLM_API_KEY: ${VLLM_API_KEY:-}
+  VLLM_MODEL: ${VLLM_MODEL:-Qwen/Qwen2.5-7B-Instruct}
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres-dev-password}
+      POSTGRES_DB: gatekeeper
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d gatekeeper"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  mock-llm-a:   # stands in for self-hosted Qwen on vLLM
+    build: ./mock-llm
+    environment:
+      MOCK_NAME: mock-a
+      MOCK_LATENCY_MS: "40"
+    ports:
+      - "9001:9000"
+
+  mock-llm-b:   # stands in for Bedrock Nova
+    build: ./mock-llm
+    environment:
+      MOCK_NAME: mock-b
+      MOCK_LATENCY_MS: "60"
+    ports:
+      - "9002:9000"
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "16686:16686"
+
+  migrate:
+    build: ./gateway
+    command: ["python", "-m", "gatekeeper.migrate"]
+    environment:
+      GK_DATABASE_ADMIN_URL: postgresql://postgres:${POSTGRES_PASSWORD:-postgres-dev-password}@postgres:5432/gatekeeper
+      GK_DATABASE_APP_PASSWORD: ${GK_DATABASE_APP_PASSWORD:-app-dev-password}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  gateway:
+    build: ./gateway
+    environment: *gateway-env
+    env_file:
+      - path: .env.aws          # optional: only needed for Bedrock
+        required: false
+    volumes:
+      - ./config:/app/config:ro
+    ports:
+      - "8080:8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      mock-llm-a:
+        condition: service_started
+      mock-llm-b:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/healthz')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  dashboard:
+    build: ./dashboard
+    environment:
+      GATEWAY_URL: http://gateway:8080
+      GATEKEEPER_ADMIN_TOKEN: ${GK_ADMIN_TOKEN:?set GK_ADMIN_TOKEN in .env}
+      DASHBOARD_USER: ${DASHBOARD_USER:-admin}
+      DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:-}
+      NEXT_PUBLIC_JAEGER_URL: http://localhost:16686
+    ports:
+      - "3000:3000"
+    depends_on:
+      gateway:
+        condition: service_healthy
+
+  # Optional: real Qwen on CPU. Start with:  docker compose --profile ollama up --build
+  # then pull a model once:  docker compose exec ollama ollama pull qwen2.5:0.5b
+  # and set GK_MODELS_CONFIG=/app/config/models.ollama.yaml in .env
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ollama"]
+    volumes:
+      - ollama:/root/.ollama
+    ports:
+      - "11434:11434"
+
+volumes:
+  pgdata:
+  ollama:
