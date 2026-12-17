@@ -1,0 +1,31 @@
+# Real (small) Qwen on CPU through Ollama's OpenAI-compatible API, plus the mock "managed"
+# backend so failover still has somewhere to go.
+#
+# Setup:
+#   docker compose --profile ollama up --build
+#   docker compose exec ollama ollama pull qwen2.5:0.5b      # ~400 MB, one-off
+#   GK_MODELS_CONFIG=/app/config/models.ollama.yaml          # in .env, then restart gateway
+#
+# CPU inference is slow (seconds per answer) - raise timeout_s if you see timeouts.
+models:
+  - id: qwen-local
+    provider: openai_compat
+    base_url: http://ollama:11434/v1/
+    upstream_model: qwen2.5:0.5b
+    tier: self_hosted
+    quality: 2
+    context_window: 32768
+    price_in_per_mtok: 0.05
+    price_out_per_mtok: 0.10
+    timeout_s: 60
+
+  - id: nova-mock-lite
+    provider: openai_compat
+    base_url: http://mock-llm-b:9000/v1/
+    upstream_model: nova-lite
+    tier: managed
+    quality: 3
+    context_window: 128000
+    price_in_per_mtok: 0.06
+    price_out_per_mtok: 0.24
+    timeout_s: 10

@@ -1,0 +1,42 @@
+# Local catalog: two mock backends, no GPU and no AWS needed.
+#   qwen-local      -> mock-llm-a  (plays "self-hosted Qwen on vLLM": cheap, mid quality)
+#   nova-mock-lite  -> mock-llm-b  (plays Bedrock Nova Lite)
+#   nova-mock-pro   -> mock-llm-b  (plays Bedrock Nova Pro: expensive, top quality)
+#
+# `quality` is 1-5 (your own judgement, ideally backed by eval scores).
+# Prices are USD per million tokens. For self-hosted models set them from
+#   (GPU $/hour) / (measured tokens per hour at your typical load).
+# Values below mirror the shape of real pricing so cost numbers look realistic.
+models:
+  - id: qwen-local
+    provider: openai_compat
+    base_url: http://mock-llm-a:9000/v1/
+    upstream_model: Qwen/Qwen2.5-7B-Instruct
+    tier: self_hosted
+    quality: 2
+    context_window: 32768
+    price_in_per_mtok: 0.05
+    price_out_per_mtok: 0.10
+    timeout_s: 10
+
+  - id: nova-mock-lite
+    provider: openai_compat
+    base_url: http://mock-llm-b:9000/v1/
+    upstream_model: nova-lite
+    tier: managed
+    quality: 3
+    context_window: 128000
+    price_in_per_mtok: 0.06
+    price_out_per_mtok: 0.24
+    timeout_s: 10
+
+  - id: nova-mock-pro
+    provider: openai_compat
+    base_url: http://mock-llm-b:9000/v1/
+    upstream_model: nova-pro
+    tier: managed
+    quality: 5
+    context_window: 300000
+    price_in_per_mtok: 0.80
+    price_out_per_mtok: 3.20
+    timeout_s: 15

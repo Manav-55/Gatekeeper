@@ -1,0 +1,57 @@
+# Real backends: self-hosted Qwen on vLLM + Amazon Bedrock Nova.
+# Environment variables are expanded as ${NAME} or ${NAME:-default}.
+#
+# vLLM:   run it on a GPU instance and set VLLM_BASE_URL, e.g.
+#         http://10.0.1.23:8000/v1/     (trailing slash recommended)
+# Bedrock: needs AWS credentials and model access enabled in the Bedrock console.
+#         Nova models are usually invoked through a cross-region *inference profile*
+#         (ids prefixed `us.`); change the prefix to match your region/geography.
+#
+# Prices: Bedrock list prices at time of writing (USD per million tokens) - verify at
+# https://aws.amazon.com/bedrock/pricing/ before using these values for cost projections.
+# Qwen price is YOUR cost: GPU $/hour divided by measured tokens/hour.
+models:
+  - id: qwen-vllm
+    provider: openai_compat
+    base_url: ${VLLM_BASE_URL:-http://localhost:8000/v1/}
+    api_key: ${VLLM_API_KEY:-}
+    upstream_model: ${VLLM_MODEL:-Qwen/Qwen2.5-7B-Instruct}
+    tier: self_hosted
+    quality: 2
+    context_window: 32768
+    price_in_per_mtok: 0.05
+    price_out_per_mtok: 0.10
+    timeout_s: 20
+
+  - id: nova-micro
+    provider: bedrock
+    upstream_model: ${NOVA_MICRO_MODEL_ID:-us.amazon.nova-micro-v1:0}
+    region: ${AWS_REGION:-us-east-1}
+    tier: managed
+    quality: 2
+    context_window: 128000
+    price_in_per_mtok: 0.035
+    price_out_per_mtok: 0.14
+    timeout_s: 20
+
+  - id: nova-lite
+    provider: bedrock
+    upstream_model: ${NOVA_LITE_MODEL_ID:-us.amazon.nova-lite-v1:0}
+    region: ${AWS_REGION:-us-east-1}
+    tier: managed
+    quality: 3
+    context_window: 300000
+    price_in_per_mtok: 0.06
+    price_out_per_mtok: 0.24
+    timeout_s: 30
+
+  - id: nova-pro
+    provider: bedrock
+    upstream_model: ${NOVA_PRO_MODEL_ID:-us.amazon.nova-pro-v1:0}
+    region: ${AWS_REGION:-us-east-1}
+    tier: managed
+    quality: 5
+    context_window: 300000
+    price_in_per_mtok: 0.80
+    price_out_per_mtok: 3.20
+    timeout_s: 45

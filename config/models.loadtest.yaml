@@ -1,0 +1,14 @@
+# Used ONLY for load tests on the EKS deployment (swap in with `kubectl set env`, see loadtest/README.md).
+# One in-cluster mock model with a fixed 40 ms latency, so k6 measures the gateway (auth, limits, guardrails, routing, cache,
+# metering, logging) instead of Bedrock's latency and quotas, and costs nothing. Never route real traffic through this catalog.
+models:
+  - id: mock-fast
+    provider: openai_compat
+    base_url: ${MOCK_BASE_URL:-http://mock-llm:9000/v1/}
+    upstream_model: mock-fast
+    tier: self_hosted
+    quality: 3
+    context_window: 32768
+    price_in_per_mtok: 0.06
+    price_out_per_mtok: 0.24
+    timeout_s: 10
