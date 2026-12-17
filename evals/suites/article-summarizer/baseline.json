@@ -1,0 +1,12 @@
+{
+  "suite": "article-summarizer",
+  "model": "qwen-local (seeded for the mock backend; regenerate against your real model with `gatekeeper-evals baseline`)",
+  "prompt_hash": "seeded",
+  "n": 8,
+  "pass_rate": 1.0,
+  "judge_avg": 5.0,
+  "cases": {
+    "earnings": true, "transit": true, "battery": true, "rail": true,
+    "funding": true, "league": true, "launch": true, "coffee": true
+  }
+}

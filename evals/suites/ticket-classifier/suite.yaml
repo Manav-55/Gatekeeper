@@ -1,0 +1,16 @@
+description: Classify support tickets into a category and urgency, returning strict JSON.
+
+checks:
+  - {type: json_valid}
+  - {type: json_field_in, field: category, values: [billing, bug, feature_request, account]}
+  - {type: json_field_in, field: urgency, values: [low, medium, high]}
+  - {type: json_field_equals, field: category, expected_from: expected.category}
+  - {type: json_field_equals, field: urgency, expected_from: expected.urgency}
+
+judge:
+  enabled: false        # fully deterministic: no judge needed for a closed label set
+
+gate:
+  min_pass_rate: 0.90
+  max_pass_rate_drop: 0.05
+  max_regressions: 0    # raise to 1 for real, non-deterministic models

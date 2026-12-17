@@ -1,0 +1,81 @@
+# The eval gate: every pull request that touches a prompt, a golden dataset, a suite config or the
+# eval code runs the golden-set regression suite and BLOCKS the merge when quality drops.
+#
+# To make it block: GitHub -> Settings -> Branches -> branch protection rule for `main`
+#   -> "Require status checks to pass" -> add the check named "eval-gate".
+#
+# Backends:
+#   default            the bundled deterministic mock model (free, no secrets, great for plumbing + demos)
+#   real models        set the repository VARIABLE  EVAL_BACKEND=gateway  and the SECRETS
+#                      EVAL_BASE_URL (e.g. https://gatekeeper.example.com/v1), EVAL_API_KEY,
+#                      and optionally EVAL_MODEL / EVAL_JUDGE_MODEL (as variables).
+name: eval-gate
+
+on:
+  pull_request:
+    paths:
+      - "evals/**"
+      - "mock-llm/**"
+      - ".github/workflows/eval-gate.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eval-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  eval-gate:
+    name: eval-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      EVAL_BACKEND: ${{ vars.EVAL_BACKEND || 'mock' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            evals/pyproject.toml
+            mock-llm/Dockerfile
+
+      - name: Install eval runner
+        run: pip install ./evals
+
+      - name: Unit tests for the eval runner (offline)
+        if: env.EVAL_BACKEND == 'mock'
+        run: |
+          pip install pytest pytest-asyncio "fastapi>=0.115"
+          cd evals && python -m pytest -q
+
+      - name: Start the mock model
+        if: env.EVAL_BACKEND == 'mock'
+        run: |
+          pip install "fastapi>=0.115" "uvicorn>=0.32"
+          cd mock-llm && nohup uvicorn app:app --port 9000 > ../mock.log 2>&1 &
+          for i in $(seq 1 30); do curl -fsS http://localhost:9000/healthz && break || sleep 1; done
+
+      - name: Run the golden-set suites
+        env:
+          EVAL_BASE_URL: ${{ env.EVAL_BACKEND == 'mock' && 'http://localhost:9000/v1' || secrets.EVAL_BASE_URL }}
+          EVAL_API_KEY: ${{ secrets.EVAL_API_KEY }}
+          EVAL_MODEL: ${{ vars.EVAL_MODEL }}
+          EVAL_JUDGE_MODEL: ${{ vars.EVAL_JUDGE_MODEL }}
+        run: gatekeeper-evals run --suites evals/suites --report-dir evals/reports
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-report
+          path: evals/reports/
+          if-no-files-found: ignore
+
+      - name: Mock server log (on failure)
+        if: failure() && env.EVAL_BACKEND == 'mock'
+        run: cat mock.log || true

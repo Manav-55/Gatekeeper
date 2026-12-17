@@ -1,0 +1,14 @@
+{
+  "suite": "ticket-classifier",
+  "model": "qwen-local (seeded for the mock backend; regenerate against your real model with `gatekeeper-evals baseline`)",
+  "prompt_hash": "seeded",
+  "n": 15,
+  "pass_rate": 1.0,
+  "judge_avg": null,
+  "cases": {
+    "bill-1": true, "bill-2": true, "bill-3": true, "bill-4": true,
+    "bug-1": true, "bug-2": true, "bug-3": true, "bug-4": true,
+    "feat-1": true, "feat-2": true, "feat-3": true,
+    "acct-1": true, "acct-2": true, "acct-3": true, "acct-4": true
+  }
+}

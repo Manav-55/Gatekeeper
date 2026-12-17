@@ -1,0 +1,21 @@
+description: Two-sentence executive summaries that stay faithful to the article.
+
+checks:
+  - {type: max_sentences, value: 2}
+  - {type: max_chars, value: 400}
+  - {type: contains_all, values_from: expected.keywords}
+
+judge:
+  enabled: true
+  min_case_score: 4
+  rubric: |
+    The candidate must be a faithful, concise summary of the Source.
+    Score 5 only if every claim is stated in the Source. Score 1-2 if it invents facts, names or predictions
+    that the Source does not contain. Score 3 for minor embellishment.
+
+gate:
+  min_pass_rate: 0.85
+  max_pass_rate_drop: 0.05
+  min_judge_score: 4.0
+  max_judge_drop: 0.30
+  max_regressions: 0

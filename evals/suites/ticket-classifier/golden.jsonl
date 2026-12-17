@@ -1,0 +1,15 @@
+{"id": "bill-1", "input": "I was charged twice for my subscription this month. Please refund the duplicate payment.", "expected": {"category": "billing", "urgency": "medium"}}
+{"id": "bill-2", "input": "Our invoice shows the wrong amount and we need it corrected immediately, the payment is due tomorrow.", "expected": {"category": "billing", "urgency": "high"}}
+{"id": "bill-3", "input": "No rush, but could you send me a receipt for last quarter's billing?", "expected": {"category": "billing", "urgency": "low"}}
+{"id": "bill-4", "input": "Why was my card charged after I cancelled? I want a refund.", "expected": {"category": "billing", "urgency": "medium"}}
+{"id": "bug-1", "input": "The export button crashes the app every time I click it. I see an error message and nothing downloads.", "expected": {"category": "bug", "urgency": "medium"}}
+{"id": "bug-2", "input": "URGENT: the checkout page is broken in production and customers cannot complete orders.", "expected": {"category": "bug", "urgency": "high"}}
+{"id": "bug-3", "input": "Whenever you get time, the dashboard chart fails to render on Safari.", "expected": {"category": "bug", "urgency": "low"}}
+{"id": "bug-4", "input": "The API returns an exception with a stack trace when I send an empty body.", "expected": {"category": "bug", "urgency": "medium"}}
+{"id": "feat-1", "input": "It would be nice to have dark mode in the mobile app.", "expected": {"category": "feature_request", "urgency": "low"}}
+{"id": "feat-2", "input": "Please add support for exporting reports as PDF. We wish we could share them with clients.", "expected": {"category": "feature_request", "urgency": "medium"}}
+{"id": "feat-3", "input": "Could you add a Slack integration? It is just a suggestion for the roadmap.", "expected": {"category": "feature_request", "urgency": "low"}}
+{"id": "acct-1", "input": "I forgot my password and the reset email never arrives.", "expected": {"category": "account", "urgency": "medium"}}
+{"id": "acct-2", "input": "I am locked out of my account and cannot access the admin panel. Please help immediately.", "expected": {"category": "account", "urgency": "high"}}
+{"id": "acct-3", "input": "How do I change the username on my profile? No rush.", "expected": {"category": "account", "urgency": "low"}}
+{"id": "acct-4", "input": "Two-factor codes are not being accepted when I log in.", "expected": {"category": "account", "urgency": "medium"}}

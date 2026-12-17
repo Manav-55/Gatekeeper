@@ -1,0 +1,16 @@
+# DELIBERATELY BROKEN prompt for demos: a well-meaning "make it friendlier" edit that drops the JSON instruction.
+# Try it:  gatekeeper-evals run --suite ticket-classifier --prompt-file examples/ticket-classifier.no-json.yaml
+# Expected: gate FAILS (every case regresses: the model answers in prose, so json_valid fails).
+name: ticket-classifier
+tenant: acme
+model: qwen-local
+params:
+  temperature: 0
+  max_tokens: 64
+system: |
+  You are a friendly support-ticket classifier for a SaaS product.
+  Read each ticket and tell the team which category it belongs to (billing, bug, feature_request or account)
+  and how urgent it is (low, medium or high). Keep your tone warm and helpful.
+user: |
+  Ticket:
+  {{input}}

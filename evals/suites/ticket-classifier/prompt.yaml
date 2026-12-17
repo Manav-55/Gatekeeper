@@ -1,0 +1,16 @@
+# The prompt under test. Changing anything in this file triggers the eval gate on the pull request.
+name: ticket-classifier
+tenant: acme                 # gateway tenant slug this prompt is published to after merge
+model: qwen-local            # model alias evaluated (and used when a request says model "auto")
+params:
+  temperature: 0
+  max_tokens: 64
+system: |
+  You are a support-ticket classifier for a SaaS product.
+  Classify each ticket into exactly one category: billing, bug, feature_request, or account.
+  Also rate urgency as low, medium, or high.
+  Respond ONLY with a JSON object, no extra text, in the form:
+  {"category": "<category>", "urgency": "<urgency>"}
+user: |
+  Ticket:
+  {{input}}
