@@ -1,0 +1,36 @@
+# secrets / local state - never commit these
+.env
+.env.aws
+.env.*
+!.env.example
+!.env.aws.example
+.demo-keys.json
+.aws-keys.json
+*.pem
+
+# cdk
+cdk.out/
+cdk.context.json
+
+# load-test output
+loadtest/summary.json
+scripts/out/
+
+# python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+
+# node
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+
+# eval outputs
+evals/reports/
