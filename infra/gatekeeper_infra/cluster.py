@@ -121,8 +121,9 @@ class ClusterStack(cdk.Stack):
 
         # ------------------------------------------------------------------ AWS Load Balancer Controller (Ingress -> ALB)
         lbc_sa = cluster.add_service_account("LbcServiceAccount", name="aws-load-balancer-controller", namespace="kube-system")
-        for statement in iam.PolicyDocument.from_json(json.loads(POLICY_FILE.read_text(encoding="utf-8"))).statements:
-            lbc_sa.add_to_principal_policy(statement)
+        controller_policy = json.loads(POLICY_FILE.read_text(encoding="utf-8"))
+        for statement in controller_policy["Statement"]:
+            lbc_sa.add_to_principal_policy(iam.PolicyStatement.from_json(statement))
         lbc = cluster.add_helm_chart(
             "AwsLoadBalancerController", chart="aws-load-balancer-controller", repository="https://aws.github.io/eks-charts",
             release="aws-load-balancer-controller", namespace="kube-system", version=LBC_CHART_VERSION,
