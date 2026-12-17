@@ -1,0 +1,55 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dashboard
+  labels: { app: dashboard }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: dashboard }
+  template:
+    metadata:
+      labels: { app: dashboard }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000          # the `node` user in the node:alpine image
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: dashboard
+          image: __REGISTRY__/gatekeeper/dashboard:__IMAGE_TAG__
+          ports:
+            - { name: http, containerPort: 3000 }
+          env:
+            - { name: GATEWAY_URL, value: "http://gateway:8080" }      # cluster-internal: the admin API is never called from the browser
+            - { name: DASHBOARD_USER, value: admin }
+            - name: GATEKEEPER_ADMIN_TOKEN
+              valueFrom: { secretKeyRef: { name: gatekeeper-env, key: GK_ADMIN_TOKEN } }
+            - name: DASHBOARD_PASSWORD
+              valueFrom: { secretKeyRef: { name: gatekeeper-env, key: DASHBOARD_PASSWORD } }
+          # TCP probes: the dashboard answers 401 to anonymous HTTP requests (basic auth), which an HTTP probe would count as failure.
+          readinessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 15
+          resources:
+            requests: { cpu: 100m, memory: 192Mi }
+            limits: { cpu: 500m, memory: 384Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dashboard
+  labels: { app: dashboard }
+  annotations:
+    alb.ingress.kubernetes.io/healthcheck-path: /
+    alb.ingress.kubernetes.io/success-codes: "200-401"   # 401 = alive and asking for the basic-auth password
+spec:
+  selector: { app: dashboard }
+  ports:
+    - { name: http, port: 3000, targetPort: http }

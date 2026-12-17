@@ -1,0 +1,44 @@
+# After a prompt change has passed the eval gate on its pull request and been merged,
+# publish the new prompt version to the running gateway (prompt release = merge to main).
+#
+# Needs repository SECRETS: GATEKEEPER_URL (e.g. https://gatekeeper.example.com) and GATEKEEPER_ADMIN_TOKEN
+# (on the EKS deployment: `aws secretsmanager get-secret-value --secret-id gatekeeper/admin-token`). The ALB must be reachable
+# from GitHub's runners, so use the https overlay without an IP restriction.
+# Without them the job is skipped (so forks and fresh clones stay green).
+name: publish-prompts
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "evals/suites/**/prompt.yaml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GATEKEEPER_URL: ${{ secrets.GATEKEEPER_URL }}
+      GATEKEEPER_ADMIN_TOKEN: ${{ secrets.GATEKEEPER_ADMIN_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check configuration
+        id: cfg
+        run: |
+          if [ -z "$GATEKEEPER_URL" ] || [ -z "$GATEKEEPER_ADMIN_TOKEN" ]; then
+            echo "GATEKEEPER_URL / GATEKEEPER_ADMIN_TOKEN not set - skipping publish."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Publish prompt versions
+        if: steps.cfg.outputs.enabled == 'true'
+        run: |
+          pip install ./evals
+          gatekeeper-evals publish --suites evals/suites

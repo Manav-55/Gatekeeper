@@ -1,0 +1,136 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gateway:
+    name: gateway (lint + unit tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: gateway/pyproject.toml
+      - run: pip install "./gateway[dev]"
+      - name: Lint
+        run: ruff check gateway/src gateway/tests
+      - name: Unit tests
+        run: cd gateway && python -m pytest -q
+
+  gateway-rls:
+    name: gateway (row-level security against real Postgres)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: gatekeeper
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      GK_DATABASE_ADMIN_URL: postgresql://postgres:postgres@localhost:5432/gatekeeper
+      GK_DATABASE_APP_PASSWORD: ci-app-password
+      GK_TEST_ADMIN_DSN: postgresql://postgres:postgres@localhost:5432/gatekeeper
+      GK_TEST_APP_DSN: postgresql://gatekeeper_app:ci-app-password@localhost:5432/gatekeeper
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: gateway/pyproject.toml
+      - run: pip install "./gateway[dev]"
+      - name: Apply migrations
+        run: python -m gatekeeper.migrate
+      - name: Prove tenant isolation
+        run: cd gateway && python -m pytest tests/test_rls_integration.py -v
+
+  evals-lint:
+    name: evals, scripts and infra (lint)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ruff && ruff check evals mock-llm scripts infra
+
+  infra:
+    name: infra (CDK synth tests + cdk synth)
+    runs-on: ubuntu-latest
+    env:
+      CDK_DEFAULT_ACCOUNT: "111111111111"   # dummy: synth never calls AWS
+      CDK_DEFAULT_REGION: us-east-1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: infra/requirements-dev.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install -r infra/requirements-dev.txt
+      - run: npm install -g aws-cdk
+      - name: Unit tests
+        run: cd infra && python -m pytest -q
+      - name: Synthesize all stacks
+        run: cd infra && cdk synth --quiet -c admin_principal_arn=arn:aws:iam::111111111111:role/ci -c github_repo=owner/gatekeeper -c alert_email=ci@example.com
+
+  manifests:
+    name: kubernetes manifests (kustomize render)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Render every kustomization
+        run: |
+          for d in secrets migrate app/overlays/http app/overlays/https; do
+            echo "rendering $d"
+            kubectl kustomize --load-restrictor=LoadRestrictionsNone "deploy/k8s/$d" > "/tmp/$(echo $d | tr / -).yaml"
+          done
+      - name: Shell scripts parse
+        run: for f in deploy/*.sh; do bash -n "$f" && echo "ok $f"; done
+
+  dashboard:
+    name: dashboard (typecheck + build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install
+        run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+      - run: npm run typecheck
+      - run: npm run build
+
+  compose:
+    name: docker compose config + image builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate compose file
+        run: |
+          cp .env.example .env
+          sed -i 's/^GK_ADMIN_TOKEN=.*/GK_ADMIN_TOKEN=ci-token-not-secret/' .env
+          docker compose config -q
+      - name: Build images
+        run: docker compose build gateway mock-llm-a dashboard

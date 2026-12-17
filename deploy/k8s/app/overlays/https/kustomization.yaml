@@ -1,0 +1,13 @@
+# HTTPS on your own domain with an ACM certificate (issued in the same region as the cluster).
+# Needs CERT_ARN and PUBLIC_HOSTNAME (see deploy/apply.sh). Create a CNAME from that hostname to the ALB afterwards.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+patches:
+  - path: ingress-tls-patch.yaml
+  - target: { kind: Ingress, name: gatekeeper }
+    patch: |-
+      - op: add
+        path: /spec/rules/0/host
+        value: __PUBLIC_HOSTNAME__

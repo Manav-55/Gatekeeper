@@ -1,0 +1,99 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+  labels: { app: gateway }
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels: { app: gateway }
+  template:
+    metadata:
+      labels: { app: gateway }
+    spec:
+      serviceAccountName: gatekeeper-gateway        # IRSA role created by CDK: may invoke Bedrock, nothing else
+      terminationGracePeriodSeconds: 45             # lets in-flight streams and the log queue drain
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: gateway
+          image: __REGISTRY__/gatekeeper/gateway:__IMAGE_TAG__
+          ports:
+            - { name: http, containerPort: 8080 }
+          env:
+            - { name: GK_MODELS_CONFIG, value: /app/config/models.aws.yaml }
+            - { name: GK_AWS_REGION, value: __AWS_REGION__ }
+            - { name: AWS_REGION, value: __AWS_REGION__ }
+            - { name: VLLM_BASE_URL, value: "http://vllm:8000/v1/" }
+            - { name: GK_OTLP_ENDPOINT, value: "http://jaeger:4318" }
+            - { name: GK_WORKERS, value: "1" }     # breaker/latency state is per process; scale with replicas instead
+            - name: GK_ADMIN_TOKEN
+              valueFrom: { secretKeyRef: { name: gatekeeper-env, key: GK_ADMIN_TOKEN } }
+            - name: GK_DATABASE_URL
+              valueFrom: { secretKeyRef: { name: gatekeeper-env, key: GK_DATABASE_URL } }
+            - name: GK_REDIS_URL
+              valueFrom: { secretKeyRef: { name: gatekeeper-env, key: GK_REDIS_URL } }
+            - name: VLLM_API_KEY
+              valueFrom: { secretKeyRef: { name: gatekeeper-env, key: VLLM_API_KEY } }
+          # Readiness depends on Postgres only: with fail-open enabled a Redis blip must not pull every pod out of the Service.
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 3
+            failureThreshold: 30
+          resources:
+            requests: { cpu: 250m, memory: 256Mi }
+            limits: { cpu: "1", memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: models, mountPath: /app/config, readOnly: true }
+      volumes:
+        - name: models
+          configMap: { name: gatekeeper-models }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway
+  labels: { app: gateway }
+  annotations:
+    alb.ingress.kubernetes.io/healthcheck-path: /healthz
+spec:
+  selector: { app: gateway }
+  ports:
+    - { name: http, port: 8080, targetPort: http }
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: gateway
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: gateway }
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: gateway
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: gateway }

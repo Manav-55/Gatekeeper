@@ -1,0 +1,75 @@
+# Manual deploy to the EKS cluster created by infra/ (CDK): build and push the three images to ECR, then run deploy/apply.sh.
+# Authentication is keyless (GitHub OIDC -> the `gatekeeper-github-deploy` role from the CDK cluster stack): no AWS keys in GitHub.
+#
+# Repository VARIABLES (Settings -> Secrets and variables -> Actions -> Variables):
+#   AWS_DEPLOY_ROLE_ARN   output `DeployRoleArn` of the gatekeeper-cluster stack
+#   AWS_REGION            e.g. us-east-1
+#   CLUSTER_NAME          optional, default gatekeeper
+#   ALLOWED_CIDR          optional for https (default 0.0.0.0/0); REQUIRED for http (your IP as x.x.x.x/32; GitHub runners need not reach the ALB)
+#   CERT_ARN, PUBLIC_HOSTNAME   required when overlay=https
+#
+# Note: do NOT add `environment:` to the job. With an environment, the OIDC token's `sub` claim changes and the role
+# (which trusts repo:<owner>/<repo>:ref:refs/heads/main) would refuse it.
+name: deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      overlay:
+        description: "http (restricted to ALLOWED_CIDR) or https (needs CERT_ARN + PUBLIC_HOSTNAME)"
+        type: choice
+        options: [https, http]
+        default: https
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fail early if the repository variables are missing
+        run: |
+          [ -n "${{ vars.AWS_DEPLOY_ROLE_ARN }}" ] || { echo "set repository variable AWS_DEPLOY_ROLE_ARN"; exit 1; }
+          [ -n "${{ vars.AWS_REGION }}" ] || { echo "set repository variable AWS_REGION"; exit 1; }
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: ecr
+
+      - name: Build and push images
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          TAG: ${{ github.sha }}
+        run: |
+          for svc in gateway dashboard mock-llm; do
+            docker build -t "$REGISTRY/gatekeeper/$svc:$TAG" -t "$REGISTRY/gatekeeper/$svc:latest" "./$svc"
+            docker push --all-tags "$REGISTRY/gatekeeper/$svc"
+          done
+
+      - name: Deploy to EKS
+        env:
+          CLUSTER_NAME: ${{ vars.CLUSTER_NAME || 'gatekeeper' }}
+          OVERLAY: ${{ inputs.overlay }}
+          IMAGE_TAG: ${{ github.sha }}
+          ALLOWED_CIDR: ${{ vars.ALLOWED_CIDR }}
+          CERT_ARN: ${{ vars.CERT_ARN }}
+          PUBLIC_HOSTNAME: ${{ vars.PUBLIC_HOSTNAME }}
+        run: |
+          # an empty ALLOWED_CIDR variable must fall back to the script's default rather than being passed as ""
+          [ -n "$ALLOWED_CIDR" ] || unset ALLOWED_CIDR
+          ./deploy/apply.sh

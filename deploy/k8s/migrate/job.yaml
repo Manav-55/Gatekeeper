@@ -1,0 +1,33 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: gatekeeper-migrate
+  labels: { app: gatekeeper-migrate }
+spec:
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels: { app: gatekeeper-migrate }
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: migrate
+          image: __REGISTRY__/gatekeeper/gateway:__IMAGE_TAG__
+          command: ["python", "-m", "gatekeeper.migrate"]
+          env:
+            # Runs as the database owner (RDS master user) to create the schema, the RLS policies and the least-privilege app role.
+            - name: GK_DATABASE_ADMIN_URL
+              valueFrom: { secretKeyRef: { name: gatekeeper-env, key: GK_DATABASE_ADMIN_URL } }
+            - name: GK_DATABASE_APP_PASSWORD
+              valueFrom: { secretKeyRef: { name: gatekeeper-env, key: GK_DATABASE_APP_PASSWORD } }
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }

@@ -1,0 +1,47 @@
+# The deterministic mock model. It is only reachable inside the cluster and is NOT in the production model catalog
+# (models.aws.yaml). It backs models.loadtest.yaml so k6 can measure the gateway itself without paying Bedrock or
+# hitting Bedrock quotas. Switch to it only for load tests: see loadtest/README.md.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mock-llm
+  labels: { app: mock-llm }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: mock-llm }
+  template:
+    metadata:
+      labels: { app: mock-llm }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10002
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: mock-llm
+          image: __REGISTRY__/gatekeeper/mock-llm:__IMAGE_TAG__
+          ports:
+            - { name: http, containerPort: 9000 }
+          env:
+            - { name: MOCK_NAME, value: mock-fast }
+            - { name: MOCK_LATENCY_MS, value: "40" }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 100m, memory: 96Mi }
+            limits: { cpu: "1", memory: 192Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mock-llm
+  labels: { app: mock-llm }
+spec:
+  selector: { app: mock-llm }
+  ports:
+    - { name: http, port: 9000, targetPort: http }

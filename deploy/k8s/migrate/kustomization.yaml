@@ -1,0 +1,7 @@
+# Applied SECOND (after the secret exists), and waited on before the app rolls out.
+# deploy/apply.sh deletes the previous Job first because a Job's pod template is immutable.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: gatekeeper
+resources:
+  - job.yaml

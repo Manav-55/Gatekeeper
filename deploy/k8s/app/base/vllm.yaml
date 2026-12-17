@@ -1,0 +1,62 @@
+# Self-hosted Qwen on vLLM. replicas: 0 on purpose: the GPU node group is also scaled to zero by CDK, so this costs nothing
+# until you run `deploy/gpu.sh up`. While it is down, the gateway's `qwen-vllm` model fails fast and traffic fails over to Bedrock.
+# `kubectl apply` keeps a replica count you set by hand (it only changes fields that differ from the last applied manifest).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm
+  labels: { app: vllm }
+spec:
+  replicas: 0
+  strategy:
+    type: Recreate          # one GPU: the old pod must release it before the new one starts
+  selector:
+    matchLabels: { app: vllm }
+  template:
+    metadata:
+      labels: { app: vllm }
+    spec:
+      nodeSelector: { workload: gpu }
+      tolerations:
+        - { key: nvidia.com/gpu, operator: Exists, effect: NoSchedule }
+      containers:
+        - name: vllm
+          image: vllm/vllm-openai:v0.33.0      # any recent release works for Qwen2.5; bump deliberately
+          args:
+            - --model=Qwen/Qwen2.5-7B-Instruct
+            - --max-model-len=8192
+            - --gpu-memory-utilization=0.90
+          env:
+            - name: VLLM_API_KEY                # vLLM requires this bearer token on every request when set
+              valueFrom: { secretKeyRef: { name: gatekeeper-env, key: VLLM_API_KEY } }
+          ports:
+            - { name: http, containerPort: 8000 }
+          # Weights (~15 GB) are downloaded from Hugging Face on every cold start: allow up to ~20 minutes.
+          startupProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            failureThreshold: 120
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: "3", memory: 12Gi }
+            limits: { memory: 15Gi, nvidia.com/gpu: 1 }
+          volumeMounts:
+            - { name: shm, mountPath: /dev/shm }
+            - { name: hf-cache, mountPath: /root/.cache/huggingface }
+      volumes:
+        - name: shm
+          emptyDir: { medium: Memory, sizeLimit: 2Gi }
+        - name: hf-cache
+          emptyDir: { sizeLimit: 40Gi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm
+  labels: { app: vllm }
+spec:
+  selector: { app: vllm }
+  ports:
+    - { name: http, port: 8000, targetPort: http }
